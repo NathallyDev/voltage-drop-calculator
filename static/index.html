@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador RLC</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 15px; color: #111; background: #fff;
+         max-width: 1000px; margin: 0 auto; padding: 12px 16px 40px; line-height: 1.4; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; border-bottom: 1px solid #999; padding-bottom: 3px; }
+  h3 { font-size: 15px; margin: 18px 0 4px; }
+  fieldset { border: 1px solid #999; margin: 10px 0; padding: 8px 12px; }
+  legend { font-weight: bold; }
+  table { border-collapse: collapse; margin: 6px 0; }
+  th, td { border: 1px solid #bbb; padding: 3px 8px; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  td.n { text-align: right; white-space: nowrap; }
+  td.v { white-space: nowrap; }
+  input[type=text] { width: 110px; font-size: 15px; padding: 2px 4px; }
+  select { font-size: 14px; max-width: 330px; }
+  button { font-size: 14px; padding: 4px 10px; margin: 4px 6px 4px 0; }
+  canvas { width: 100%; height: 300px; border: 1px solid #ccc; display: block; }
+  .info { font-size: 13px; color: #444; }
+  .aviso { color: #a00; }
+  .erro { color: #a00; font-weight: bold; }
+  .scroll { overflow-x: auto; }
+  label { margin-right: 12px; white-space: nowrap; }
+  code { background: #f2f2f2; padding: 0 3px; }
+</style>
+</head>
+<body>
+
+<h1>Simulador de circuito RLC série</h1>
+<p>Uma fonte de tensão contínua V é ligada em t = 0 a um resistor, um indutor e um capacitor em série
+(capacitor inicialmente descarregado). O programa calcula a resposta no tempo, o tipo de amortecimento
+e a curva de ressonância (fonte senoidal de mesma amplitude).</p>
+
+<fieldset>
+  <legend>Configuração</legend>
+  <p>
+    Exemplo:
+    <select id="exemplo"><option value="">— escolher —</option></select>
+  </p>
+  <div class="scroll">
+  <table>
+    <tr><th>Componente</th><th>Da tabela de componentes</th><th>Valor</th><th>Dados do componente</th></tr>
+    <tr><td>Resistor R</td><td><select id="selR"></select></td>
+        <td class="v"><input type="text" id="valR" value="47"> Ω</td><td class="info" id="infoR"></td></tr>
+    <tr><td>Indutor L</td><td><select id="selL"></select></td>
+        <td class="v"><input type="text" id="valL" value="10m"> H</td><td class="info" id="infoL"></td></tr>
+    <tr><td>Capacitor C</td><td><select id="selC"></select></td>
+        <td class="v"><input type="text" id="valC" value="1u"> F</td><td class="info" id="infoC"></td></tr>
+    <tr><td>Fonte V</td><td></td><td class="v"><input type="text" id="valV" value="10"> V</td><td></td></tr>
+  </table>
+  </div>
+  <p class="info">Os valores aceitam prefixos: p, n, u (ou µ), m, k, M. Ex.: <code>4.7k</code>, <code>100n</code>, <code>2,2m</code>.</p>
+  <p>
+    <label><input type="checkbox" id="usarDCR"> somar a resistência do fio do indutor (R<sub>DC</sub>) ao R</label><br>
+    Tempo final da simulação: <input type="text" id="tFim" placeholder="automático"> s
+  </p>
+  <button id="btnSimular">Simular</button>
+  <button id="btnAdicionar">Adicionar à comparação</button>
+  <span id="msg" class="erro"></span>
+</fieldset>
+
+<h2>Resultados</h2>
+<div class="scroll"><table id="tabResultados"></table></div>
+<ul id="avisos"></ul>
+
+<h2>Gráficos</h2>
+<h3>Tensões no tempo</h3>
+<p>
+  <label><input type="checkbox" id="mVc" checked> v<sub>C</sub> (capacitor)</label>
+  <label><input type="checkbox" id="mVr" checked> v<sub>R</sub> (resistor)</label>
+  <label><input type="checkbox" id="mVl" checked> v<sub>L</sub> (indutor)</label>
+</p>
+<canvas id="gTensao"></canvas>
+
+<h3>Corrente no tempo</h3>
+<canvas id="gCorrente"></canvas>
+
+<h3>Ressonância: amplitude da corrente × frequência (fonte senoidal)</h3>
+<canvas id="gFreq"></canvas>
+<p class="info">Linha vertical: frequência de ressonância f<sub>0</sub>. Linha tracejada: I<sub>máx</sub>/√2 (pontos de meia potência; a distância entre eles é a largura de banda).</p>
+
+<h2>Comparação de configurações</h2>
+<p class="info">Use “Adicionar à comparação” para guardar a configuração atual. Guarde várias e compare.</p>
+<div class="scroll"><table id="tabComp"></table></div>
+<p>
+  Grandeza comparada:
+  <select id="grandeza">
+    <option value="vC">Tensão no capacitor v_C(t)</option>
+    <option value="i">Corrente i(t)</option>
+    <option value="vL">Tensão no indutor v_L(t)</option>
+    <option value="vCn">v_C(t) / V (normalizada)</option>
+    <option value="freq">Amplitude da corrente × frequência</option>
+  </select>
+  <button id="btnLimpar">Limpar comparação</button>
+</p>
+<canvas id="gComp"></canvas>
+
+<h2>Componentes cadastrados</h2>
+<p class="info">Consultados pelo servidor Python no arquivo <code>componentes.json</code>. Para cadastrar outro componente, acrescente uma linha nesse arquivo e reinicie o servidor.</p>
+<details open><summary>Resistores</summary><div class="scroll"><table id="tabResistores"></table></div></details>
+<details><summary>Indutores</summary><div class="scroll"><table id="tabIndutores"></table></div></details>
+<details><summary>Capacitores</summary><div class="scroll"><table id="tabCapacitores"></table></div></details>
+
+<h2>Fórmulas usadas</h2>
+<details><summary>Mostrar</summary>
+<p>Equação do circuito: L·di/dt + R·i + v<sub>C</sub> = V, com i = C·dv<sub>C</sub>/dt.</p>
+<ul>
+  <li>α = R / (2L) &nbsp; (amortecimento) &nbsp;&nbsp; ω<sub>0</sub> = 1/√(LC) &nbsp; (frequência natural) &nbsp;&nbsp; ζ = α/ω<sub>0</sub></li>
+  <li>ζ &lt; 1 subamortecido: ω<sub>d</sub> = √(ω<sub>0</sub>² − α²),
+      v<sub>C</sub> = V[1 − e<sup>−αt</sup>(cos ω<sub>d</sub>t + (α/ω<sub>d</sub>) sen ω<sub>d</sub>t)],
+      i = V/(Lω<sub>d</sub>) · e<sup>−αt</sup> sen ω<sub>d</sub>t</li>
+  <li>ζ = 1 crítico: v<sub>C</sub> = V[1 − e<sup>−αt</sup>(1 + αt)], i = (V/L)·t·e<sup>−αt</sup></li>
+  <li>ζ &gt; 1 superamortecido: s<sub>1,2</sub> = −α ± √(α² − ω<sub>0</sub>²),
+      v<sub>C</sub> = V[1 + (s<sub>2</sub>e<sup>s<sub>1</sub>t</sup> − s<sub>1</sub>e<sup>s<sub>2</sub>t</sup>)/(s<sub>1</sub> − s<sub>2</sub>)],
+      i = V/(L(s<sub>1</sub> − s<sub>2</sub>)) · (e<sup>s<sub>1</sub>t</sup> − e<sup>s<sub>2</sub>t</sup>)</li>
+  <li>v<sub>R</sub> = R·i &nbsp;&nbsp; v<sub>L</sub> = V − v<sub>R</sub> − v<sub>C</sub></li>
+  <li>Ressonância: f<sub>0</sub> = 1/(2π√(LC)), Q = (1/R)·√(L/C), largura de banda = R/(2πL),
+      |I| = V/√(R² + (ωL − 1/(ωC))²). Na ressonância I = V/R e |V<sub>C</sub>| = Q·V.</li>
+  <li>Resistência crítica: R<sub>crit</sub> = 2√(L/C).</li>
+</ul>
+</details>
+
+
+<p id="statusServidor" class="info"></p>
+
+<script>
+// A página só cuida da tela e dos gráficos.
+// Toda a consulta aos componentes e todos os cálculos são feitos pelo servidor Python (app.py).
+{
+  const $ = id => document.getElementById(id);
+  const CORES = ["#1f4fbf", "#c62828", "#2e7d32", "#ef6c00", "#6a1b9a", "#00838f", "#5d4037", "#000000"];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let DB = null;
+
+  // ---------- comunicação com o servidor ----------
+  async function api(rota, corpo) {
+    const r = await fetch(rota, corpo === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo)
+    });
+    const d = await r.json();
+    if (!r.ok) throw (d.erro || "erro no servidor");
+    return d;
+  }
+
+  // ---------- formatação de números com prefixo SI ----------
+  const PREF = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
+  function fmt(v, u, dig) {
+    u = u || ""; dig = dig || 3;
+    if (v === null || v === Infinity) return "∞";
+    if (!isFinite(v)) return "—";
+    if (v === 0) return "0 " + u;
+    const a = Math.abs(v);
+    for (const [m, p] of PREF) if (a >= m * 0.9995) return parseFloat((v / m).toPrecision(dig)) + " " + p + u;
+    return v.toExponential(2) + " " + u;
+  }
+  const curto = v => fmt(v, "").trim().replace(" ", "");   // 0.01 -> "10m"
+
+  // ---------- menus e tabelas de componentes ----------
+  const UNID = { R: "Ω", L: "H", C: "F" };
+  const lista = t => DB[{ R: "resistores", L: "indutores", C: "capacitores" }[t]];
+  function descricao(t, c) {
+    if (t === "R") return `${c.codigo} — ${fmt(c.valor, "Ω")} ±${c.tolerancia}% ${c.potencia} W, ${c.tipo}`;
+    if (t === "L") return `${c.codigo} — ${fmt(c.valor, "H")}, R_DC ${fmt(c.resistenciaDC, "Ω")}, ${fmt(c.correnteMax, "A")}, ${c.tipo}`;
+    return `${c.codigo} — ${fmt(c.valor, "F")} ${c.tensaoMax} V, ${c.tipo}`;
+  }
+  function componente(t) { return lista(t).find(x => x.codigo === $("sel" + t).value) || null; }
+  function mostrarInfo(t) {
+    const c = componente(t), el = $("info" + t);
+    if (!c) { el.textContent = "valor livre (sem dados de catálogo)"; return; }
+    if (t === "R") el.textContent = `${c.tipo}, tolerância ±${c.tolerancia}%, potência ${c.potencia} W`;
+    if (t === "L") el.textContent = `${c.tipo}, resistência do fio ${fmt(c.resistenciaDC, "Ω")}, corrente máx. ${fmt(c.correnteMax, "A")}`;
+    if (t === "C") el.textContent = `${c.tipo}, tensão máx. ${c.tensaoMax} V, tolerância ±${c.tolerancia}%`;
+  }
+  function tabela(el, cab, linhas) {
+    el.innerHTML = "<tr>" + cab.map(h => `<th>${esc(h)}</th>`).join("") + "</tr>" +
+      linhas.map(l => "<tr>" + l.map((v, k) => `<td class="${k > 0 && k < l.length - 1 ? "n" : ""}">${esc(v)}</td>`).join("") + "</tr>").join("");
+  }
+  function montarMenus() {
+    for (const t of ["R", "L", "C"]) {
+      $("sel" + t).innerHTML = '<option value="">— valor personalizado —</option>' +
+        lista(t).map(c => `<option value="${esc(c.codigo)}">${esc(descricao(t, c))}</option>`).join("");
+      $("sel" + t).addEventListener("change", () => {
+        const c = componente(t);
+        if (c) $("val" + t).value = curto(c.valor);
+        mostrarInfo(t); simular();
+      });
+      $("val" + t).addEventListener("input", () => { $("sel" + t).value = ""; mostrarInfo(t); });
+      $("val" + t).addEventListener("change", simular);
+      $("val" + t).addEventListener("keydown", e => { if (e.key === "Enter") simular(); });
+    }
+    $("exemplo").innerHTML += DB.exemplos.map((e, k) => `<option value="${k}">${esc(e.nome)}</option>`).join("");
+    tabela($("tabResistores"), ["Código", "Resistência", "Tolerância", "Potência", "Tipo"],
+      DB.resistores.map(c => [c.codigo, fmt(c.valor, "Ω"), "±" + c.tolerancia + "%", c.potencia + " W", c.tipo]));
+    tabela($("tabIndutores"), ["Código", "Indutância", "R do fio", "Corrente máx.", "Tipo"],
+      DB.indutores.map(c => [c.codigo, fmt(c.valor, "H"), fmt(c.resistenciaDC, "Ω"), fmt(c.correnteMax, "A"), c.tipo]));
+    tabela($("tabCapacitores"), ["Código", "Capacitância", "Tensão máx.", "Tolerância", "Tipo"],
+      DB.capacitores.map(c => [c.codigo, fmt(c.valor, "F"), c.tensaoMax + " V", "±" + c.tolerancia + "%", c.tipo]));
+  }
+  function aplicarExemplo(k) {
+    const e = DB.exemplos[k]; if (!e) return;
+    for (const t of ["R", "L", "C"]) {
+      $("sel" + t).value = e[t];
+      const c = componente(t); if (c) $("val" + t).value = curto(c.valor);
+      mostrarInfo(t);
+    }
+    $("valV").value = e.V; $("tFim").value = "";
+  }
+
+  // configuração da tela, no formato que o servidor espera
+  function configDaTela() {
+    return {
+      R: $("valR").value, L: $("valL").value, C: $("valC").value, V: $("valV").value,
+      codR: $("selR").value, codL: $("selL").value, codC: $("selC").value,
+      usarDCR: $("usarDCR").checked, tFim: $("tFim").value.trim()
+    };
+  }
+
+  // ---------- gráfico genérico em canvas ----------
+  function passoBonito(faixa, n) {
+    const bruto = faixa / n, e = Math.pow(10, Math.floor(Math.log10(bruto))), f = bruto / e;
+    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * e;
+  }
+  function grafico(cv, o) {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H); g.font = "12px Arial";
+    const ml = 72, mr = 12, mt = 10, mb = 38, pw = W - ml - mr, ph = H - mt - mb;
+    const ser = (o.series || []).filter(s => s.x.length);
+    if (!ser.length || pw < 50) { g.fillStyle = "#666"; g.fillText("Sem dados", ml, mt + 20); return; }
+
+    let x0 = Infinity, x1 = -Infinity, y0 = o.incluirZero ? 0 : Infinity, y1 = o.incluirZero ? 0 : -Infinity;
+    for (const s of ser) for (let k = 0; k < s.x.length; k++) {
+      if (s.y[k] === null || !isFinite(s.y[k])) continue;
+      x0 = Math.min(x0, s.x[k]); x1 = Math.max(x1, s.x[k]);
+      y0 = Math.min(y0, s.y[k]); y1 = Math.max(y1, s.y[k]);
+    }
+    if (y1 - y0 < 1e-15) { y1 += 1; y0 -= 1; }
+    const pad = (y1 - y0) * 0.06;
+    if (y1 > 0 || !o.incluirZero) y1 += pad;
+    if (y0 < 0 || !o.incluirZero) y0 -= pad;
+    const lx = v => Math.log10(v);
+    const X = o.logx ? v => ml + (lx(v) - lx(x0)) / (lx(x1) - lx(x0)) * pw : v => ml + (v - x0) / (x1 - x0) * pw;
+    const Y = v => mt + (y1 - v) / (y1 - y0) * ph;
+
+    g.strokeStyle = "#e3e3e3"; g.fillStyle = "#333"; g.lineWidth = 1;
+    g.textAlign = "right"; g.textBaseline = "middle";
+    const py = passoBonito(y1 - y0, ph < 200 ? 4 : 6);
+    for (let v = Math.ceil(y0 / py) * py; v <= y1 + py * 1e-9; v += py) {
+      const yy = Math.round(Y(v)) + 0.5;
+      g.beginPath(); g.moveTo(ml, yy); g.lineTo(ml + pw, yy); g.stroke();
+      g.fillText(fmt(Math.abs(v) < py * 1e-6 ? 0 : v, o.uy), ml - 5, yy);
+    }
+    g.textAlign = "center"; g.textBaseline = "top";
+    const xt = [];
+    if (o.logx) {
+      for (let d = Math.floor(lx(x0)); d <= Math.ceil(lx(x1)); d++)
+        for (const m of [1, 2, 5]) { const v = m * Math.pow(10, d); if (v >= x0 * 0.999 && v <= x1 * 1.001) xt.push([v, m === 1]); }
+    } else {
+      const px = passoBonito(x1 - x0, pw < 400 ? 4 : 8);
+      for (let v = Math.ceil(x0 / px) * px; v <= x1 + px * 1e-9; v += px) xt.push([v, true]);
+    }
+    for (const [v, principal] of xt) {
+      const xx = Math.round(X(v)) + 0.5;
+      g.strokeStyle = principal ? "#e3e3e3" : "#f2f2f2";
+      g.beginPath(); g.moveTo(xx, mt); g.lineTo(xx, mt + ph); g.stroke();
+      if (principal || pw > 500) g.fillText(fmt(v, o.ux, 2), xx, mt + ph + 4);
+    }
+    g.strokeStyle = "#000"; g.strokeRect(ml + 0.5, mt + 0.5, pw, ph);
+    if (y0 < 0 && y1 > 0) { g.strokeStyle = "#999"; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(ml + pw, Y(0)); g.stroke(); }
+    g.fillStyle = "#000"; g.fillText(o.xlabel, ml + pw / 2, mt + ph + 20);
+    g.save(); g.translate(12, mt + ph / 2); g.rotate(-Math.PI / 2); g.textBaseline = "middle"; g.fillText(o.ylabel, 0, 0); g.restore();
+
+    g.save(); g.beginPath(); g.rect(ml, mt, pw, ph); g.clip();
+    for (const r of o.vlinhas || []) {
+      if (r.x < x0 || r.x > x1) continue;
+      g.strokeStyle = r.cor || "#888"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(X(r.x), mt); g.lineTo(X(r.x), mt + ph); g.stroke();
+    }
+    for (const r of o.hlinhas || []) {
+      g.strokeStyle = r.cor || "#888"; g.setLineDash([5, 4]); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(ml, Y(r.y)); g.lineTo(ml + pw, Y(r.y)); g.stroke();
+    }
+    g.setLineDash([]);
+    for (const s of ser) {
+      g.strokeStyle = s.cor; g.lineWidth = 1.8; g.setLineDash(s.tracejado ? [6, 4] : []);
+      g.beginPath(); let ini = false;
+      for (let k = 0; k < s.x.length; k++) {
+        if (s.y[k] === null || !isFinite(s.y[k])) { ini = false; continue; }
+        const xx = X(s.x[k]), yy = Y(s.y[k]);
+        if (!ini) { g.moveTo(xx, yy); ini = true; } else g.lineTo(xx, yy);
+      }
+      g.stroke();
+    }
+    g.restore(); g.setLineDash([]);
+    const nomes = ser.filter(s => s.nome);
+    if (nomes.length) {
+      g.textAlign = "left"; g.textBaseline = "middle";
+      const lw = Math.min(pw - 10, Math.max(...nomes.map(s => g.measureText(s.nome).width)) + 34), lh = 16;
+      const bx = ml + pw - lw - 6, by = mt + 6;
+      g.fillStyle = "rgba(255,255,255,0.9)"; g.fillRect(bx, by, lw, nomes.length * lh + 6);
+      g.strokeStyle = "#aaa"; g.strokeRect(bx + 0.5, by + 0.5, lw, nomes.length * lh + 6);
+      nomes.forEach((s, k) => {
+        const yy = by + 3 + lh * k + lh / 2;
+        g.strokeStyle = s.cor; g.lineWidth = 2; g.setLineDash(s.tracejado ? [6, 4] : []);
+        g.beginPath(); g.moveTo(bx + 6, yy); g.lineTo(bx + 24, yy); g.stroke(); g.setLineDash([]);
+        g.fillStyle = "#000"; g.fillText(s.nome, bx + 28, yy);
+      });
+    }
+  }
+
+  // ---------- simulação atual ----------
+  let atual = null;
+  async function simular() {
+    $("msg").textContent = "";
+    let r;
+    try { r = await api("/api/simular", configDaTela()); }
+    catch (e) { $("msg").textContent = e; return null; }
+    atual = r;
+    // o servidor diz se o valor digitado corresponde a um componente da tabela
+    for (const t of ["R", "L", "C"]) { $("sel" + t).value = r.config.codigos[t] || ""; mostrarInfo(t); }
+
+    const p = r.parametros, m = r.metricas, c = r.config, V = Math.abs(c.V);
+    const linhas = [
+      ["Resistência total usada", fmt(c.R, "Ω", 4) + (c.dcr ? ` (${fmt(c.R0, "Ω")} + ${fmt(c.dcr, "Ω")} do fio)` : "")],
+      ["Tipo de resposta", p.tipo],
+      ["Razão de amortecimento ζ = α/ω₀", p.zeta.toPrecision(4)],
+      ["Fator de amortecimento α = R/2L", p.alfa.toPrecision(4) + " s⁻¹"],
+      ["Frequência natural ω₀ = 1/√(LC)", fmt(p.w0, "rad/s", 4)],
+      ["Frequência de ressonância f₀", fmt(p.f0, "Hz", 4)],
+      ["Frequência amortecida f_d", p.fd ? fmt(p.fd, "Hz", 4) : "— (não oscila)"],
+      ["Resistência crítica 2√(L/C)", fmt(p.R_critico, "Ω", 4)],
+      ["Fator de qualidade Q", p.Q === null ? "∞" : p.Q.toPrecision(4)],
+      ["Largura de banda R/(2πL)", fmt(p.largura_banda, "Hz", 4)],
+      ["Corrente de pico (degrau)", fmt(m.i_max, "A")],
+      ["Tensão máxima no capacitor", fmt(m.vC_max, "V")],
+      ["Sobressinal (overshoot) de v_C", m.sobressinal.toFixed(1) + " %"],
+      ["Tempo de acomodação (2%)", m.t_acomodacao === null ? "maior que a janela simulada" : fmt(m.t_acomodacao, "s")],
+      ["Corrente na ressonância (AC) V/R", c.R > 0 ? fmt(V / c.R, "A") : "∞ (R = 0)"],
+      ["Tensão no capacitor na ressonância Q·V", p.Q === null ? "∞" : fmt(p.Q * V, "V")],
+      ["Janela simulada", fmt(r.t_fim, "s")]
+    ];
+    $("tabResultados").innerHTML = "<tr><th>Grandeza</th><th>Valor</th></tr>" +
+      linhas.map(l => `<tr><td>${esc(l[0])}</td><td class="n">${esc(l[1])}</td></tr>`).join("");
+    $("avisos").innerHTML = r.avisos.map(a => `<li class="aviso">${esc(a)}</li>`).join("") ||
+      "<li>Nenhum limite de componente ultrapassado.</li>";
+    desenharAtual();
+    return r;
+  }
+
+  function desenharAtual() {
+    if (!atual) return;
+    const tp = atual.tempo, fr = atual.frequencia, V = atual.config.V, s = [];
+    if ($("mVc").checked) s.push({ x: tp.t, y: tp.vC, nome: "v_C", cor: CORES[0] });
+    if ($("mVr").checked) s.push({ x: tp.t, y: tp.vR, nome: "v_R", cor: CORES[1] });
+    if ($("mVl").checked) s.push({ x: tp.t, y: tp.vL, nome: "v_L", cor: CORES[2] });
+    s.push({ x: [0, atual.t_fim], y: [V, V], nome: "fonte V", cor: "#888", tracejado: true });
+    grafico($("gTensao"), { series: s, xlabel: "tempo", ylabel: "tensão", ux: "s", uy: "V", incluirZero: true });
+    grafico($("gCorrente"), { series: [{ x: tp.t, y: tp.i, nome: "i(t)", cor: CORES[0] }],
+      xlabel: "tempo", ylabel: "corrente", ux: "s", uy: "A", incluirZero: true });
+    const imax = Math.max(...fr.I);
+    grafico($("gFreq"), { series: [{ x: fr.f, y: fr.I, nome: "|I|", cor: CORES[0] }],
+      xlabel: "frequência (escala log)", ylabel: "amplitude da corrente", ux: "Hz", uy: "A", logx: true, incluirZero: true,
+      vlinhas: [{ x: atual.parametros.f0, cor: "#c62828" }], hlinhas: [{ y: imax / Math.SQRT2, cor: "#888" }] });
+  }
+
+  // ---------- comparação ----------
+  const comparacao = [];   // cada item: { cfg (enviada ao servidor), r (resposta de /api/simular) }
+  async function adicionar() {
+    const r = await simular(); if (!r) return;
+    if (comparacao.length >= CORES.length) { $("msg").textContent = `Máximo de ${CORES.length} configurações na comparação.`; return; }
+    comparacao.push({ cfg: configDaTela(), r });
+    await atualizarComparacao();
+  }
+  async function atualizarComparacao() {
+    const cab = ["#", "R", "L", "C", "V", "Tipo", "ζ", "f₀", "Q", "Pico de i", "Sobressinal", "Acomodação", ""];
+    $("tabComp").innerHTML = comparacao.length ? "<tr>" + cab.map(h => `<th>${esc(h)}</th>`).join("") + "</tr>" +
+      comparacao.map(({ r }, k) => {
+        const c = r.config, p = r.parametros, m = r.metricas;
+        return `<tr>
+        <td style="color:${CORES[k]};font-weight:bold">${k + 1} ■</td>
+        <td class="n">${esc(fmt(c.R, "Ω"))}</td><td class="n">${esc(fmt(c.L, "H"))}</td><td class="n">${esc(fmt(c.C, "F"))}</td>
+        <td class="n">${esc(fmt(c.V, "V"))}</td><td>${esc(p.tipo)}</td><td class="n">${p.zeta.toPrecision(3)}</td>
+        <td class="n">${esc(fmt(p.f0, "Hz"))}</td><td class="n">${p.Q === null ? "∞" : p.Q.toPrecision(3)}</td>
+        <td class="n">${esc(fmt(m.i_max, "A"))}</td><td class="n">${m.sobressinal.toFixed(1)} %</td>
+        <td class="n">${m.t_acomodacao === null ? "—" : esc(fmt(m.t_acomodacao, "s"))}</td>
+        <td><button data-rem="${k}">remover</button></td></tr>`;
+      }).join("")
+      : "<tr><td>Nenhuma configuração adicionada ainda.</td></tr>";
+    await desenharComparacao();
+  }
+  async function desenharComparacao() {
+    const q = $("grandeza").value;
+    if (!comparacao.length) { grafico($("gComp"), { series: [] }); return; }
+    let d;
+    try { d = await api("/api/comparar", { grandeza: q, configs: comparacao.map(c => c.cfg) }); }
+    catch (e) { $("msg").textContent = e; return; }
+    const series = d.series.map((s, k) => {
+      const c = comparacao[k].r.config;
+      return { x: s.x, y: s.y, cor: CORES[k], nome: `${k + 1}: R=${fmt(c.R, "Ω")} L=${fmt(c.L, "H")} C=${fmt(c.C, "F")}` };
+    });
+    if (q === "freq") {
+      grafico($("gComp"), { series, xlabel: "frequência (escala log)", ylabel: "amplitude da corrente",
+        ux: "Hz", uy: "A", logx: true, incluirZero: true });
+    } else {
+      const rot = { vC: ["tensão no capacitor", "V"], i: ["corrente", "A"], vL: ["tensão no indutor", "V"], vCn: ["v_C / V", ""] }[q];
+      grafico($("gComp"), { series, xlabel: "tempo", ylabel: rot[0], ux: "s", uy: rot[1], incluirZero: true });
+    }
+  }
+
+  // ---------- início ----------
+  async function iniciar() {
+    try { DB = await api("/api/componentes"); }
+    catch (e) {
+      $("statusServidor").textContent = "";
+      $("msg").textContent = "Não foi possível falar com o servidor. Rode “python app.py” e abra http://127.0.0.1:5000";
+      return;
+    }
+    montarMenus();
+    $("exemplo").addEventListener("change", () => { aplicarExemplo($("exemplo").value); simular(); });
+    $("tabComp").addEventListener("click", e => {
+      const k = e.target.getAttribute("data-rem");
+      if (k !== null) { comparacao.splice(+k, 1); atualizarComparacao(); }
+    });
+    $("btnSimular").addEventListener("click", simular);
+    $("btnAdicionar").addEventListener("click", adicionar);
+    $("btnLimpar").addEventListener("click", () => { comparacao.length = 0; atualizarComparacao(); });
+    $("grandeza").addEventListener("change", desenharComparacao);
+    $("usarDCR").addEventListener("change", simular);
+    $("valV").addEventListener("change", simular);
+    for (const id of ["mVc", "mVr", "mVl"]) $(id).addEventListener("change", desenharAtual);
+    let tmr; window.addEventListener("resize", () => { clearTimeout(tmr); tmr = setTimeout(() => { desenharAtual(); desenharComparacao(); }, 150); });
+
+    // três configurações de exemplo já na comparação, para mostrar o funcionamento
+    for (const k of [0, 1, 2]) { aplicarExemplo(k); await adicionar(); }
+    $("exemplo").value = 0; aplicarExemplo(0); await simular();
+    $("statusServidor").textContent = "Conectado ao servidor Python.";
+  }
+  iniciar();
+}
+</script>
+</body>
+</html>
